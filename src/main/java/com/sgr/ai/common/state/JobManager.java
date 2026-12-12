@@ -32,9 +32,13 @@ public class JobManager {
      * Updates the status of an existing job.
      */
     public void updateJobStatus(String jobId, String status, String result) {
+        updateJobStatus(jobId, status, result, null);
+    }
+
+    public void updateJobStatus(String jobId, String status, String result, TokenUsage usage) {
         JobStatusResponse currentJob = JOB_STORE.get(jobId);
         if (currentJob != null) {
-            JOB_STORE.put(jobId, new JobStatusResponse(jobId, status, result));
+            JOB_STORE.put(jobId, new JobStatusResponse(jobId, status, result, usage));
         } else {
             // Should not happen in normal flow
             throw new IllegalArgumentException("Job ID not found: " + jobId);

@@ -8,6 +8,7 @@ import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.sgr.ai.common.service.WorkflowEngine;
 import com.sgr.ai.common.state.JobManager;
 import com.sgr.ai.common.state.JobStatusResponse;
+import com.sgr.ai.common.state.TokenUsage;
 
 @RestController
 @RequestMapping("/api/workflows")
@@ -88,13 +90,14 @@ public class WorkflowController {
             saveTransactionLog(jobId, "request", assessmentDataJson);
 
             // --- Actual Business Logic ---
-            String result = workflowEngine.runWorkflow(workflowId, assessmentDataJson);
+            AtomicReference<TokenUsage> usage = new AtomicReference<>(TokenUsage.NONE);
+            String result = workflowEngine.runWorkflow(workflowId, assessmentDataJson, usage);
             // --- End Business Logic ---
 
             // --- Log Response ---
             saveTransactionLog(jobId, "response", result);
 
-            jobManager.updateJobStatus(jobId, JobManager.STATUS_COMPLETED, result);
+            jobManager.updateJobStatus(jobId, JobManager.STATUS_COMPLETED, result, usage.get());
             log.info("Workflow completed successfully for Job ID: {}", jobId);
 
         } catch (Exception e) {

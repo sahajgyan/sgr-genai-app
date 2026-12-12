@@ -32,6 +32,7 @@ public record AgentConfig(
                         String provider, // "openai", "azure", "ollama", "gemini", "anthropic"
                         String name, // "gpt-4", "llama3", "gemini-2.0-flash"
                         Double temperature,
-                        Integer maxTokens) {
+                        Integer maxTokens,
+                        Integer timeoutSeconds) { // optional, default 60
         }
 }

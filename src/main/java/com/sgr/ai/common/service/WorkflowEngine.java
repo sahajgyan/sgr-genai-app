@@ -6,8 +6,11 @@ import com.sgr.ai.common.AgentExecutionException;
 import com.sgr.ai.common.config.AgentDefinition;
 import com.sgr.ai.common.config.WorkflowDefinition;
 import com.sgr.ai.common.config.WorkflowFileChangedEvent;
+import com.sgr.ai.common.state.TokenUsage;
 
+import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.exception.HttpException;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
@@ -25,6 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 /**
@@ -111,6 +115,11 @@ public class WorkflowEngine {
     // ==================================================================================
 
     public String runWorkflow(String workflowId, String initialInput) {
+        return runWorkflow(workflowId, initialInput, new AtomicReference<>(TokenUsage.NONE));
+    }
+
+    /** Also adds the tokens of every AI call to the given usage. */
+    public String runWorkflow(String workflowId, String initialInput, AtomicReference<TokenUsage> usage) {
         WorkflowDefinition config = workflowCache.get(workflowId);
         if (config == null) {
             throw new IllegalArgumentException("Workflow not found: " + workflowId);
@@ -119,15 +128,15 @@ public class WorkflowEngine {
         log.info("Starting Workflow: [{}] Type: [{}]", config.getId(), config.getType());
 
         if ("CHAIN".equalsIgnoreCase(config.getType())) {
-            return runChainWorkflow(config, initialInput);
+            return runChainWorkflow(config, initialInput, usage);
         } else if ("ROUTER".equalsIgnoreCase(config.getType())) {
-            return runRouterWorkflow(config, initialInput);
+            return runRouterWorkflow(config, initialInput, usage);
         } else {
             throw new UnsupportedOperationException("Unknown workflow type: " + config.getType());
         }
     }
 
-    private String runChainWorkflow(WorkflowDefinition config, String initialInput) {
+    private String runChainWorkflow(WorkflowDefinition config, String initialInput, AtomicReference<TokenUsage> usage) {
         String currentData = initialInput;
         Map<String, String> executionContext = new HashMap<>();
         executionContext.put("USER_INPUT", initialInput);
@@ -161,7 +170,7 @@ public class WorkflowEngine {
             String stepInput = resolveInput(step, executionContext, currentData);
 
             // 2. Execute Agent
-            String stepOutput = executeAgent(step.getAgentId(), stepInput);
+            String stepOutput = executeAgent(step.getAgentId(), stepInput, usage);
 
             // 3. Update Context
             executionContext.put(step.getStepId(), stepOutput);
@@ -172,13 +181,13 @@ public class WorkflowEngine {
         return currentData;
     }
 
-    private String runRouterWorkflow(WorkflowDefinition config, String initialInput) {
+    private String runRouterWorkflow(WorkflowDefinition config, String initialInput, AtomicReference<TokenUsage> usage) {
         String currentData = initialInput;
         int maxSteps = config.getMaxSteps() > 0 ? config.getMaxSteps() : 5;
 
         for (int i = 0; i < maxSteps; i++) {
             String routingPrompt = buildRoutingPrompt(config, currentData);
-            String routerResponse = executeAgent(config.getManagerAgentId(), routingPrompt);
+            String routerResponse = executeAgent(config.getManagerAgentId(), routingPrompt, usage);
 
             RouterDecision decision = parseRouterResponse(routerResponse);
 
@@ -187,7 +196,7 @@ public class WorkflowEngine {
             }
 
             log.info("Router decided to call: {}", decision.next_agent);
-            String workerResult = executeAgent(decision.next_agent, currentData);
+            String workerResult = executeAgent(decision.next_agent, currentData, usage);
 
             currentData = workerResult;
         }
@@ -199,7 +208,7 @@ public class WorkflowEngine {
     // AGENT EXECUTION & ERROR HANDLING
     // ==================================================================================
 
-    private String executeAgent(String agentId, String userMessage) {
+    private String executeAgent(String agentId, String userMessage, AtomicReference<TokenUsage> usage) {
         AgentDefinition def = agentRegistry.getAgent(agentId);
         if (def == null) {
             throw new IllegalArgumentException("Agent ID not found: " + agentId);
@@ -215,7 +224,12 @@ public class WorkflowEngine {
             log.info("User Message: {}", userMessage.length() > 500 ? userMessage.substring(0, 500) + "..." : userMessage);
 
             // Execute
-            String response = specifiedChatModel.chat(fullPrompt);
+            ChatResponse chatResponse = specifiedChatModel.chat(UserMessage.from(fullPrompt));
+            String response = chatResponse.aiMessage().text();
+            var tokens = chatResponse.tokenUsage();
+            if (tokens != null) {
+                usage.updateAndGet(u -> u.plus(def.model().name(), tokens.inputTokenCount(), tokens.outputTokenCount(), tokens.totalTokenCount()));
+            }
 
             log.info("=== AGENT [{}] RAW OUTPUT ===", agentId);
             log.info("Raw Response: {}", response);

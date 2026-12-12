@@ -45,8 +45,8 @@ public class ChatModelFactory {
 
     public ChatModel getModel(AgentConfig.ModelConfig config) {
         // Create cache key
-        String cacheKey = String.format("%s:%s:%s",
-                config.provider(), config.name(), config.temperature());
+        String cacheKey = String.format("%s:%s:%s:%s",
+                config.provider(), config.name(), config.temperature(), config.timeoutSeconds());
 
         return modelCache.computeIfAbsent(cacheKey, k -> buildModel(config));
     }
@@ -74,7 +74,7 @@ public class ChatModelFactory {
                         .apiKey(resolveKey(config, defaultGeminiKey))
                         .modelName(config.name()) // e.g., "gemini-1.5-flash"
                         .temperature(config.temperature())
-                        .timeout(java.time.Duration.ofSeconds(60));
+                        .timeout(Duration.ofSeconds(config.timeoutSeconds() != null ? config.timeoutSeconds() : 60));
                 if (config.maxTokens() != null) {
                     geminiBuilder.maxOutputTokens(config.maxTokens());
                 }

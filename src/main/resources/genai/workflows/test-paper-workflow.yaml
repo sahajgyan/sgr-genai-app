@@ -1,0 +1,18 @@
+id: "test-paper-workflow"
+name: "CBSE Test Paper Questions"
+version: "1.0"
+description: "Writes the questions and answer key for a few numbered places in a Class 10 test paper"
+type: "CHAIN"
+
+steps:
+  - stepId: "write_questions"
+    agentId: "test-paper-agent"
+    inputTemplate: |
+      Subject: CBSE Class 10 {{subject}}
+      Difficulty of the paper: {{difficulty}}
+
+      Write one question for each of these places:
+      {{slots}}
+
+      Problems found in your last attempt at these places:
+      {{feedback}}

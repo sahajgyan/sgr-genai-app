@@ -1,0 +1,22 @@
+id: "test-paper-agent"
+name: "CBSE Test Paper Writer"
+version: "1.0"
+description: "Writes CBSE-pattern questions with a marking scheme for given question types, marks and chapters"
+
+systemPromptPath: "prompts/system.md"
+userPromptPath: "prompts/user.md"
+
+model:
+  provider: "gemini"
+  name: "gemini-flash-latest"
+  temperature: 0.7
+  maxTokens: 30000
+  # Several worked answers can take longer than the default 60 seconds.
+  timeoutSeconds: 180
+
+responseFormat:
+  type: "json"
+
+metadata:
+  category: "education"
+  domain: "test-papers"
