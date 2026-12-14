@@ -4,6 +4,7 @@ model:
   provider: "gemini" # or openai
   name: "gemini-flash-latest" # Needs to be fast and cheap, it reads a lot of data
   temperature: 0.0
+  timeoutSeconds: 120 # guided solutions for hard maths can take Gemini over a minute; the default is 60
 systemPromptPath: "prompts/system.md"
 metadata:
   outputMode: "json"
