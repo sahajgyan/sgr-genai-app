@@ -1,6 +1,7 @@
 // src/main/java/com/sgr/ai/config/SecurityConfig.java
 package com.sgr.ai.common.config;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -17,16 +18,16 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AiAccess access) throws Exception {
         http
             .csrf(csrf -> csrf.disable()) // Disable CSRF for stateless API
             .authorizeHttpRequests(authorize -> authorize
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() // Allow all OPTIONS requests
 
-                // Allow unauthenticated access to discovery endpoints (adjust as needed)
-                .requestMatchers("/api/discovery/**").permitAll()
-                // All other requests require authentication
-                .anyRequest().authenticated()
+                .requestMatchers("/api/**").access(access) // our own servers only
+                // Errors keep their own status; nothing else is served (the library's example chat pages were open to everyone)
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .anyRequest().denyAll()
             )
             .oauth2ResourceServer(oauth2 -> oauth2
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))

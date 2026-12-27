@@ -1,61 +1,52 @@
 package com.sgr.ai.service;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
 
-import com.google.common.util.concurrent.RateLimiter;
-
-// @Service
+/**
+ * How many AI jobs one person may start in any minute, because every job costs money. Several at once are fine as long
+ * as the minute's total is not used up.
+ */
+@Service
 public class RateLimitingService {
 
-    // Map to store RateLimiter instances per user ID
-    private final ConcurrentMap<String, RateLimiter> userRateLimiters = new ConcurrentHashMap<>();
+    private static final long MINUTE = 60_000;
 
-    @Value("${app.rate-limit.permits-per-minute:1.0}") // Default to 1 request per minute
-    private double permitsPerMinute;
+    private final Map<String, Deque<Long>> started = new ConcurrentHashMap<>();
+    private final int perMinute;
 
-    /**
-     * Attempts to acquire a permit for the given user ID.
-     * If no RateLimiter exists for the user, a new one is created.
-     *
-     * @param userId The unique identifier for the user.
-     * @return true if a permit was acquired, false otherwise.
-     */
-    public boolean tryAcquire(String userId) {
-        // Convert permits per minute to permits per second for Guava's RateLimiter
-        double currentPermitsPerSecond = permitsPerMinute / 60.0;
-        RateLimiter limiter = userRateLimiters.computeIfAbsent(userId, k -> RateLimiter.create(currentPermitsPerSecond));
-        return limiter.tryAcquire();
+    public RateLimitingService(@Value("${app.rate-limit.permits-per-minute:20}") int perMinute) {
+        this.perMinute = perMinute;
     }
 
     /**
-     * Sets the global permits per minute for new RateLimiters.
-     * Existing RateLimiters will retain their current rate unless explicitly updated.
-     * For dynamic updates to existing limiters, you would need a more sophisticated mechanism.
-     *
-     * @param permitsPerMinute The new rate in permits per minute.
+     * @return 0 when the job may start, else the seconds until the next one may
      */
-    public void setPermitsPerMinute(double permitsPerMinute) {
-        this.permitsPerMinute = permitsPerMinute;
+    public long secondsToWait(String user) {
+        return secondsToWait(user, System.currentTimeMillis());
     }
 
-    /**
-     * Returns the configured permits per second (derived from permits per minute).
-     * This is primarily for providing rate limit headers.
-     * @return The configured permits per second.
-     */
-    public double getPermitsPerSecond() {
-        return permitsPerMinute / 60.0;
-    }
-
-    /**
-     * Returns the configured permits per minute.
-     * This is useful for providing rate limit headers that reflect the configured unit.
-     * @return The configured permits per minute.
-     */
-    public double getPermitsPerMinute() {
-        return permitsPerMinute;
+    long secondsToWait(String user, long now) {
+        if (started.size() > 10_000) {
+            started.keySet().forEach(u -> started.computeIfPresent(u, (k, times) -> times.isEmpty() || times.peekLast() <= now - MINUTE ? null : times));
+        }
+        long[] wait = { 0 };
+        started.compute(user, (k, was) -> {
+            Deque<Long> times = was == null ? new ArrayDeque<>() : was;
+            while (!times.isEmpty() && times.peekFirst() <= now - MINUTE) {
+                times.removeFirst();
+            }
+            if (times.size() < perMinute) {
+                times.addLast(now);
+            } else {
+                wait[0] = Math.max(1, (times.peekFirst() + MINUTE - now + 999) / 1000);
+            }
+            return times;
+        });
+        return wait[0];
     }
 }
